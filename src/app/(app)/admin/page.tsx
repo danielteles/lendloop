@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { AdminDashboard } from "@/features/admin/AdminDashboard";
+import { AdminDashboard } from "@/features/admin";
 import { ErrorBoundary } from "@/shared/ui/ErrorBoundary";
 
 export const metadata: Metadata = { title: "Admin · LendLoop" };

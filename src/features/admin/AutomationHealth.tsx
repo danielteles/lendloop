@@ -5,7 +5,7 @@ import { useState } from "react";
 import { api } from "@convex/_generated/api";
 import { timeAgo } from "@/shared/lib/dates";
 import { EmptyState, LoadingBlock } from "@/shared/ui/States";
-import { activityLabel } from "../loans/activity";
+import { activityLabel } from "@/features/loans";
 
 export function AutomationHealth() {
   const health = useQuery(api.admin.recentAutomationFailures);

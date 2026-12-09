@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { api } from "@convex/_generated/api";
 import { ErrorBoundary } from "@/shared/ui/ErrorBoundary";
 import { EmptyState, PageHeader } from "@/shared/ui/States";
-import { LoanList } from "../loans/LoanList";
+import { LoanList } from "@/features/loans";
 import { AutomationHealth } from "./AutomationHealth";
 import { NeighborsTable } from "./NeighborsTable";
 

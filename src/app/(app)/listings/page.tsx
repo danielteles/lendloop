@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { MyListings } from "@/features/tools/MyListings";
+import { MyListings } from "@/features/tools";
 import { ErrorBoundary } from "@/shared/ui/ErrorBoundary";
 
 export const metadata: Metadata = { title: "My listings · LendLoop" };

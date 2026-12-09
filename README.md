@@ -228,7 +228,7 @@ The summary is below. [`docs/security.md`](docs/security.md) has the full reason
 ## Tests
 
 ```bash
-pnpm test        # Vitest: domain rules, HMAC signing, RBAC + loan flows (convex-test), UI labels
+pnpm test        # Vitest: domain rules, HMAC signing, RBAC + loan flows (convex-test), React components (RTL)
 pnpm typecheck   # strict tsc for the app and the Convex functions
 pnpm lint        # typescript-eslint strict-type-checked, React hooks, Next.js rules
 ```
@@ -253,7 +253,7 @@ convex/
   schema.ts seed.ts rbac.test.ts
 src/
   app/             routes: / (public) and (app)/{tools,listings,requests,incoming,admin}
-  features/        tools · loans · admin · session (feature-first; components + hooks)
+  features/        tools · loans · admin · session (feature-first; each exposes an index.ts, enforced by lint)
   shared/          ui primitives, Convex provider, env, error/date helpers
 n8n/
   workflows/*.json setup.sh export.sh

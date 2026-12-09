@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { CategoryFilter } from "@/features/tools/CategoryFilter";
-import { ToolsBrowser } from "@/features/tools/ToolsBrowser";
-import { isToolCategory } from "@/features/tools/categories";
+import { CategoryFilter, ToolsBrowser, isToolCategory } from "@/features/tools";
 import { ErrorBoundary } from "@/shared/ui/ErrorBoundary";
 import { PageHeader } from "@/shared/ui/States";
 

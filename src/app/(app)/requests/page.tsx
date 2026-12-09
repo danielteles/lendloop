@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { MyRequests } from "@/features/loans/MyRequests";
+import { MyRequests } from "@/features/loans";
 import { ErrorBoundary } from "@/shared/ui/ErrorBoundary";
 import { PageHeader } from "@/shared/ui/States";
 

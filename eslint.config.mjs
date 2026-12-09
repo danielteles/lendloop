@@ -21,4 +21,22 @@ export default tseslint.config(
       "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
     },
   },
+  {
+    // Features expose a public API through their index.ts; nobody reaches into their internals.
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["@/features/*/*"],
+              message: "Import from the feature's index (@/features/<name>).",
+            },
+            { group: ["../*/*"], message: "Import other features through @/features/<name>." },
+          ],
+        },
+      ],
+    },
+  },
 );
