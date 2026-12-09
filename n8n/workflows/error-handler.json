@@ -1,0 +1,197 @@
+[
+  {
+    "updatedAt": "2026-12-09T13:51:53.173Z",
+    "createdAt": "2026-12-09T13:51:53.173Z",
+    "id": "LendLoopErrors01",
+    "name": "LendLoop · Error handler",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "9fa27d90-89c9-5e06-ac02-50465e3df05e",
+        "name": "On workflow error",
+        "type": "n8n-nodes-base.errorTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "1e6c41c2-c00a-54c7-938d-091371b78fa4",
+        "name": "Sign failure report",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const crypto = require('crypto');\nfunction sign(body) {\n  const timestamp = String(Math.floor(Date.now() / 1000));\n  const signature = 'sha256=' + crypto\n    .createHmac('sha256', $env.LENDLOOP_WEBHOOK_SECRET)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n  return {\n    body,\n    url: $env.LENDLOOP_CONVEX_SITE_URL,\n    headers: { timestamp, signature },\n  };\n}\n\nconst { execution = {}, workflow = {}, trigger } = $input.first().json;\n// A failing trigger has no execution id; fall back to a stable-enough key.\nconst executionId = String(execution.id ?? `trigger-${workflow.id ?? 'unknown'}-${Date.now()}`);\nconst message = String(execution.error?.message ?? trigger?.error?.message ?? 'Unknown error');\nconst report = {\n  executionId,\n  workflowName: String(workflow.name ?? 'unknown workflow'),\n  message,\n  ...(execution.lastNodeExecuted ? { nodeName: execution.lastNodeExecuted } : {}),\n  ...(execution.url ? { executionUrl: execution.url } : {}),\n};\nconsole.error(`[lendloop] workflow failed: ${report.workflowName} / ${report.nodeName ?? '-'}: ${message}`);\nreturn [{ json: { ...sign(JSON.stringify(report)), report } }];\n"
+        }
+      },
+      {
+        "id": "e09e3ac8-eb85-56c3-8f1b-87f521601ab4",
+        "name": "Report to Convex",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          440,
+          -100
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ $json.url }}/automation/failures",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "x-lendloop-timestamp",
+                "value": "={{ $json.headers.timestamp }}"
+              },
+              {
+                "name": "x-lendloop-signature",
+                "value": "={{ $json.headers.signature }}"
+              }
+            ]
+          },
+          "sendBody": true,
+          "contentType": "raw",
+          "rawContentType": "application/json",
+          "body": "={{ $json.body }}",
+          "options": {
+            "timeout": 10000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 5000
+      },
+      {
+        "id": "5c81679a-8ed7-5193-8604-4be464e28df5",
+        "name": "Compose ops alert",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          440,
+          100
+        ],
+        "parameters": {
+          "jsCode": "const { report } = $input.first().json;\nreturn [{ json: {\n  to: 'ops@lendloop.local',\n  subject: `[LendLoop] ${report.workflowName} failed`,\n  text: `Node: ${report.nodeName ?? '-'}\\nError: ${report.message}\\nExecution: ${report.executionUrl ?? report.executionId}`,\n} }];\n"
+        }
+      },
+      {
+        "id": "d0ea888b-bd8b-59ec-9d96-0b9062509c38",
+        "name": "Email ops",
+        "type": "n8n-nodes-base.emailSend",
+        "typeVersion": 2.1,
+        "position": [
+          660,
+          100
+        ],
+        "parameters": {
+          "fromEmail": "={{ $env.LENDLOOP_MAIL_FROM }}",
+          "toEmail": "={{ $json.to }}",
+          "subject": "={{ $json.subject }}",
+          "emailFormat": "text",
+          "text": "={{ $json.text }}",
+          "options": {
+            "appendAttribution": false
+          }
+        },
+        "credentials": {
+          "smtp": {
+            "id": "LendLoopSmtp0001",
+            "name": "Mailpit SMTP"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 5000
+      }
+    ],
+    "connections": {
+      "On workflow error": {
+        "main": [
+          [
+            {
+              "node": "Sign failure report",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Sign failure report": {
+        "main": [
+          [
+            {
+              "node": "Report to Convex",
+              "type": "main",
+              "index": 0
+            },
+            {
+              "node": "Compose ops alert",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Compose ops alert": {
+        "main": [
+          [
+            {
+              "node": "Email ops",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "saveDataSuccessExecution": "all",
+      "saveDataErrorExecution": "all"
+    },
+    "staticData": null,
+    "meta": {
+      "templateCredsSetupCompleted": true
+    },
+    "nodeGroups": [],
+    "pinData": {},
+    "versionId": "5e34852a-dea0-4942-aa00-7ee6e660a9c8",
+    "activeVersionId": "5e34852a-dea0-4942-aa00-7ee6e660a9c8",
+    "versionCounter": 1,
+    "triggerCount": 0,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-09T13:51:53.174Z",
+        "createdAt": "2026-12-09T13:51:53.174Z",
+        "role": "workflow:owner",
+        "workflowId": "LendLoopErrors01",
+        "projectId": "eZm7vbsU5NCYLzDZ",
+        "project": {
+          "updatedAt": "2026-12-09T13:51:08.298Z",
+          "createdAt": "2026-12-09T13:51:08.298Z",
+          "id": "eZm7vbsU5NCYLzDZ",
+          "name": "Unnamed Project",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "91273d90-dc1f-4566-bf37-1f197ba99a89"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]

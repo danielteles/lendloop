@@ -1,0 +1,350 @@
+[
+  {
+    "updatedAt": "2026-12-09T13:51:53.176Z",
+    "createdAt": "2026-12-09T13:51:53.176Z",
+    "id": "LendLoopRemind01",
+    "name": "LendLoop · Overdue reminders",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "ff449732-61f0-51e1-8454-88ad61229d27",
+        "name": "Every day at 09:00 UTC",
+        "type": "n8n-nodes-base.scheduleTrigger",
+        "typeVersion": 1.2,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "rule": {
+            "interval": [
+              {
+                "field": "days",
+                "triggerAtHour": 9
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "2b08aa75-7ced-5f72-9ec4-224619edef8c",
+        "name": "Run now",
+        "type": "n8n-nodes-base.manualTrigger",
+        "typeVersion": 1,
+        "position": [
+          0,
+          180
+        ],
+        "parameters": {}
+      },
+      {
+        "id": "76a33015-9ff1-5acd-bf88-da555d86a328",
+        "name": "Sign overdue query",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          80
+        ],
+        "parameters": {
+          "jsCode": "const crypto = require('crypto');\nfunction sign(body) {\n  const timestamp = String(Math.floor(Date.now() / 1000));\n  const signature = 'sha256=' + crypto\n    .createHmac('sha256', $env.LENDLOOP_WEBHOOK_SECRET)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n  return {\n    body,\n    url: $env.LENDLOOP_CONVEX_SITE_URL,\n    headers: { timestamp, signature },\n  };\n}\n\nconst asOf = new Date().toISOString().slice(0, 10);\nreturn [{ json: sign(JSON.stringify({ asOf })) }];\n"
+        }
+      },
+      {
+        "id": "f3eee734-e8c9-58a4-945e-93000c1c4613",
+        "name": "Fetch overdue loans",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          440,
+          80
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ $json.url }}/automation/overdue-loans",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "x-lendloop-timestamp",
+                "value": "={{ $json.headers.timestamp }}"
+              },
+              {
+                "name": "x-lendloop-signature",
+                "value": "={{ $json.headers.signature }}"
+              }
+            ]
+          },
+          "sendBody": true,
+          "contentType": "raw",
+          "rawContentType": "application/json",
+          "body": "={{ $json.body }}",
+          "options": {
+            "timeout": 10000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 5000
+      },
+      {
+        "id": "1bfd9e78-d1a1-5417-9633-d479a3699b5d",
+        "name": "One item per loan",
+        "type": "n8n-nodes-base.splitOut",
+        "typeVersion": 1,
+        "position": [
+          660,
+          80
+        ],
+        "parameters": {
+          "fieldToSplitOut": "loans",
+          "options": {}
+        }
+      },
+      {
+        "id": "88eaedff-a292-5d91-97c6-ec47e8c6fdb0",
+        "name": "Compose reminder",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          880,
+          80
+        ],
+        "parameters": {
+          "jsCode": "return $input.all().map(({ json: loan }) => {\n  const days = loan.daysOverdue === 1 ? '1 day' : `${loan.daysOverdue} days`;\n  return { json: {\n    loanId: loan.loanId,\n    reminderKey: loan.reminderKey,\n    to: loan.borrower.email,\n    subject: `Reminder: please return the ${loan.toolName}`,\n    text: `Hi ${loan.borrower.firstName},\\n\\nThe ${loan.toolName} you borrowed from ${loan.lender.firstName} was due back on ${loan.endDate} (${days} ago). Please return it or message ${loan.lender.firstName} to agree on a new date.\\n\\n${$env.LENDLOOP_APP_URL}/requests\\n\\n— LendLoop`,\n  } };\n});\n"
+        }
+      },
+      {
+        "id": "73cdc00d-1a05-5716-aa59-a729c6d2e604",
+        "name": "Send reminder",
+        "type": "n8n-nodes-base.emailSend",
+        "typeVersion": 2.1,
+        "position": [
+          1100,
+          80
+        ],
+        "parameters": {
+          "fromEmail": "={{ $env.LENDLOOP_MAIL_FROM }}",
+          "toEmail": "={{ $json.to }}",
+          "subject": "={{ $json.subject }}",
+          "emailFormat": "text",
+          "text": "={{ $json.text }}",
+          "options": {
+            "appendAttribution": false
+          }
+        },
+        "credentials": {
+          "smtp": {
+            "id": "LendLoopSmtp0001",
+            "name": "Mailpit SMTP"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 5000,
+        "onError": "continueErrorOutput"
+      },
+      {
+        "id": "d98cdf35-14db-5427-9e2e-0a335a929d25",
+        "name": "Sign write-back",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          1320,
+          80
+        ],
+        "parameters": {
+          "jsCode": "const crypto = require('crypto');\nfunction sign(body) {\n  const timestamp = String(Math.floor(Date.now() / 1000));\n  const signature = 'sha256=' + crypto\n    .createHmac('sha256', $env.LENDLOOP_WEBHOOK_SECRET)\n    .update(`${timestamp}.${body}`)\n    .digest('hex');\n  return {\n    body,\n    url: $env.LENDLOOP_CONVEX_SITE_URL,\n    headers: { timestamp, signature },\n  };\n}\n\n// The Send email node's output has no loan data, so read it from \"Compose reminder\" by pairing.\nreturn $input.all().map((item, index) => {\n  const reminder = $('Compose reminder').itemMatching(index).json;\n  const failed = item.json.error !== undefined;\n  const body = {\n    loanId: reminder.loanId,\n    reminderKey: reminder.reminderKey,\n    status: failed ? 'failed' : 'sent',\n    ...(failed ? { error: String(item.json.error.message ?? item.json.error).slice(0, 500) } : {}),\n  };\n  return { json: sign(JSON.stringify(body)), pairedItem: index };\n});\n"
+        }
+      },
+      {
+        "id": "7b48b466-abfe-50f0-a218-d0123898c8cc",
+        "name": "Record reminder in Convex",
+        "type": "n8n-nodes-base.httpRequest",
+        "typeVersion": 4.5,
+        "position": [
+          1540,
+          80
+        ],
+        "parameters": {
+          "method": "POST",
+          "url": "={{ $json.url }}/automation/reminders",
+          "sendHeaders": true,
+          "headerParameters": {
+            "parameters": [
+              {
+                "name": "x-lendloop-timestamp",
+                "value": "={{ $json.headers.timestamp }}"
+              },
+              {
+                "name": "x-lendloop-signature",
+                "value": "={{ $json.headers.signature }}"
+              }
+            ]
+          },
+          "sendBody": true,
+          "contentType": "raw",
+          "rawContentType": "application/json",
+          "body": "={{ $json.body }}",
+          "options": {
+            "timeout": 10000
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 3,
+        "waitBetweenTries": 5000
+      }
+    ],
+    "connections": {
+      "Every day at 09:00 UTC": {
+        "main": [
+          [
+            {
+              "node": "Sign overdue query",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Run now": {
+        "main": [
+          [
+            {
+              "node": "Sign overdue query",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Sign overdue query": {
+        "main": [
+          [
+            {
+              "node": "Fetch overdue loans",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Fetch overdue loans": {
+        "main": [
+          [
+            {
+              "node": "One item per loan",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "One item per loan": {
+        "main": [
+          [
+            {
+              "node": "Compose reminder",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Compose reminder": {
+        "main": [
+          [
+            {
+              "node": "Send reminder",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Send reminder": {
+        "main": [
+          [
+            {
+              "node": "Sign write-back",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Sign write-back",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Sign write-back": {
+        "main": [
+          [
+            {
+              "node": "Record reminder in Convex",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "saveDataSuccessExecution": "none",
+      "saveDataErrorExecution": "all",
+      "saveManualExecutions": true,
+      "errorWorkflow": "LendLoopErrors01"
+    },
+    "staticData": {
+      "node:Every day at 09:00 UTC": {
+        "recurrenceRules": [
+          null
+        ],
+        "recurrenceRuleSignatures": [
+          null
+        ]
+      }
+    },
+    "meta": {
+      "templateCredsSetupCompleted": true
+    },
+    "nodeGroups": [],
+    "pinData": {},
+    "versionId": "f4b1d30b-6f11-4377-89c4-018780ffee37",
+    "activeVersionId": "f4b1d30b-6f11-4377-89c4-018780ffee37",
+    "versionCounter": 1,
+    "triggerCount": 1,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-09T13:51:53.177Z",
+        "createdAt": "2026-12-09T13:51:53.177Z",
+        "role": "workflow:owner",
+        "workflowId": "LendLoopRemind01",
+        "projectId": "eZm7vbsU5NCYLzDZ",
+        "project": {
+          "updatedAt": "2026-12-09T13:51:08.298Z",
+          "createdAt": "2026-12-09T13:51:08.298Z",
+          "id": "eZm7vbsU5NCYLzDZ",
+          "name": "Unnamed Project",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "91273d90-dc1f-4566-bf37-1f197ba99a89"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]

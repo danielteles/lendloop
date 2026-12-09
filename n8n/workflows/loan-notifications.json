@@ -1,0 +1,262 @@
+[
+  {
+    "updatedAt": "2026-12-09T13:51:53.175Z",
+    "createdAt": "2026-12-09T13:51:53.175Z",
+    "id": "LendLoopNotify01",
+    "name": "LendLoop · Loan notifications",
+    "description": null,
+    "active": true,
+    "isArchived": false,
+    "nodes": [
+      {
+        "id": "aedee50a-c5c6-523a-9cd1-401d55347297",
+        "name": "Loan event webhook",
+        "type": "n8n-nodes-base.webhook",
+        "typeVersion": 2.3,
+        "position": [
+          0,
+          0
+        ],
+        "parameters": {
+          "httpMethod": "POST",
+          "path": "lendloop/loan-events",
+          "responseMode": "responseNode",
+          "options": {
+            "rawBody": true
+          }
+        },
+        "webhookId": "ca307b03-af06-5338-abdf-3e8fb3bccf52"
+      },
+      {
+        "id": "2ce4ab4e-c7af-59eb-98a6-cb113e7972d9",
+        "name": "Verify signature",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          220,
+          0
+        ],
+        "parameters": {
+          "jsCode": "const crypto = require('crypto');\nconst MAX_SKEW_SECONDS = 300;\n\n// Verify over the exact bytes Convex signed (Webhook \"Raw Body\" option).\nconst item = $input.first();\nconst raw = Buffer.from(await this.helpers.getBinaryDataBuffer(0, 'data')).toString('utf8');\nconst headers = item.json.headers ?? {};\nconst timestamp = headers['x-lendloop-timestamp'] ?? '';\nconst signature = headers['x-lendloop-signature'] ?? '';\n\nconst expected = 'sha256=' + crypto\n  .createHmac('sha256', $env.LENDLOOP_WEBHOOK_SECRET)\n  .update(`${timestamp}.${raw}`)\n  .digest('hex');\nconst isFresh = Math.abs(Date.now() / 1000 - Number(timestamp)) <= MAX_SKEW_SECONDS;\nconst isMatch = signature.length === expected.length &&\n  crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));\n\nif (!isFresh || !isMatch) {\n  return [{ json: { isValid: false, reason: isFresh ? 'bad_signature' : 'stale_timestamp' } }];\n}\n// Pass on only the event, not request headers or metadata.\nreturn [{ json: { isValid: true, event: JSON.parse(raw) } }];\n"
+        }
+      },
+      {
+        "id": "0aebb082-aa4c-52a9-93f2-7c68d9d6d0c4",
+        "name": "Signature valid?",
+        "type": "n8n-nodes-base.if",
+        "typeVersion": 2.2,
+        "position": [
+          440,
+          0
+        ],
+        "parameters": {
+          "conditions": {
+            "options": {
+              "caseSensitive": true,
+              "leftValue": "",
+              "typeValidation": "strict",
+              "version": 2
+            },
+            "conditions": [
+              {
+                "id": "754a6981-6267-53d0-aa5e-ca7ee9b28293",
+                "leftValue": "={{ $json.isValid }}",
+                "rightValue": "",
+                "operator": {
+                  "type": "boolean",
+                  "operation": "true",
+                  "singleValue": true
+                }
+              }
+            ],
+            "combinator": "and"
+          },
+          "options": {}
+        }
+      },
+      {
+        "id": "ce457c67-d321-5163-bc59-d45e7945d966",
+        "name": "Compose email",
+        "type": "n8n-nodes-base.code",
+        "typeVersion": 2,
+        "position": [
+          660,
+          -100
+        ],
+        "parameters": {
+          "jsCode": "const { event } = $input.first().json;\nconst { recipient, counterparty, loan, link } = event;\nconst dates = loan.startDate === loan.endDate\n  ? loan.startDate\n  : `${loan.startDate} to ${loan.endDate}`;\n\nconst templates = {\n  'loan.requested': {\n    subject: `${counterparty.firstName} wants to borrow your ${loan.toolName}`,\n    body: `${counterparty.firstName} asked to borrow your ${loan.toolName} for ${dates}.\\n\\nApprove or decline it here: ${link}`,\n  },\n  'loan.approved': {\n    subject: `Approved: ${loan.toolName}`,\n    body: `${counterparty.firstName} approved your request for the ${loan.toolName} (${dates}). Coordinate the hand-over with them directly.\\n\\n${link}`,\n  },\n  'loan.declined': {\n    subject: `Not available: ${loan.toolName}`,\n    body: `Your request for the ${loan.toolName} (${dates}) was declined. Other neighbors may have something similar.\\n\\n${link}`,\n  },\n  'loan.cancelled': {\n    subject: `Request cancelled: ${loan.toolName}`,\n    body: `${counterparty.firstName} cancelled their request for your ${loan.toolName} (${dates}).\\n\\n${link}`,\n  },\n  'loan.returned': {\n    subject: `Returned: ${loan.toolName}`,\n    body: `${counterparty.firstName} marked the ${loan.toolName} as returned. Thanks for borrowing responsibly!\\n\\n${link}`,\n  },\n};\n\nconst template = templates[event.type];\nif (!template) throw new Error(`Unknown event type ${event.type}`);\n\nreturn [{ json: {\n  eventId: event.eventId,\n  to: recipient.email,\n  subject: template.subject,\n  text: `Hi ${recipient.firstName},\\n\\n${template.body}\\n\\n— LendLoop`,\n} }];\n"
+        }
+      },
+      {
+        "id": "180eb681-e98e-599a-8032-63cab8cbb789",
+        "name": "Send email",
+        "type": "n8n-nodes-base.emailSend",
+        "typeVersion": 2.1,
+        "position": [
+          880,
+          -100
+        ],
+        "parameters": {
+          "fromEmail": "={{ $env.LENDLOOP_MAIL_FROM }}",
+          "toEmail": "={{ $json.to }}",
+          "subject": "={{ $json.subject }}",
+          "emailFormat": "text",
+          "text": "={{ $json.text }}",
+          "options": {
+            "appendAttribution": false
+          }
+        },
+        "credentials": {
+          "smtp": {
+            "id": "LendLoopSmtp0001",
+            "name": "Mailpit SMTP"
+          }
+        },
+        "retryOnFail": true,
+        "maxTries": 2,
+        "waitBetweenTries": 3000
+      },
+      {
+        "id": "1fcb8acd-a139-5842-ad3a-c65f1468cae3",
+        "name": "Respond 200",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          1100,
+          -100
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "={{ JSON.stringify({ ok: true, eventId: $('Compose email').first().json.eventId }) }}",
+          "options": {
+            "responseCode": 200
+          }
+        }
+      },
+      {
+        "id": "48777daf-42e2-5cf6-92de-bb6834de2d1b",
+        "name": "Respond 401",
+        "type": "n8n-nodes-base.respondToWebhook",
+        "typeVersion": 1.5,
+        "position": [
+          660,
+          120
+        ],
+        "parameters": {
+          "respondWith": "json",
+          "responseBody": "{ \"ok\": false, \"error\": \"invalid_signature\" }",
+          "options": {
+            "responseCode": 401
+          }
+        }
+      }
+    ],
+    "connections": {
+      "Loan event webhook": {
+        "main": [
+          [
+            {
+              "node": "Verify signature",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Verify signature": {
+        "main": [
+          [
+            {
+              "node": "Signature valid?",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Signature valid?": {
+        "main": [
+          [
+            {
+              "node": "Compose email",
+              "type": "main",
+              "index": 0
+            }
+          ],
+          [
+            {
+              "node": "Respond 401",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Compose email": {
+        "main": [
+          [
+            {
+              "node": "Send email",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      },
+      "Send email": {
+        "main": [
+          [
+            {
+              "node": "Respond 200",
+              "type": "main",
+              "index": 0
+            }
+          ]
+        ]
+      }
+    },
+    "settings": {
+      "executionOrder": "v1",
+      "saveDataSuccessExecution": "none",
+      "saveDataErrorExecution": "all",
+      "saveManualExecutions": true,
+      "errorWorkflow": "LendLoopErrors01"
+    },
+    "staticData": null,
+    "meta": {
+      "templateCredsSetupCompleted": true
+    },
+    "nodeGroups": [],
+    "pinData": {},
+    "versionId": "1825b976-110a-43ab-8d9c-905c49ca14ad",
+    "activeVersionId": "1825b976-110a-43ab-8d9c-905c49ca14ad",
+    "versionCounter": 1,
+    "triggerCount": 1,
+    "sourceWorkflowId": null,
+    "tags": [],
+    "shared": [
+      {
+        "updatedAt": "2026-12-09T13:51:53.176Z",
+        "createdAt": "2026-12-09T13:51:53.176Z",
+        "role": "workflow:owner",
+        "workflowId": "LendLoopNotify01",
+        "projectId": "eZm7vbsU5NCYLzDZ",
+        "project": {
+          "updatedAt": "2026-12-09T13:51:08.298Z",
+          "createdAt": "2026-12-09T13:51:08.298Z",
+          "id": "eZm7vbsU5NCYLzDZ",
+          "name": "Unnamed Project",
+          "type": "personal",
+          "icon": null,
+          "description": null,
+          "customTelemetryTags": [],
+          "creatorId": "91273d90-dc1f-4566-bf37-1f197ba99a89"
+        }
+      }
+    ],
+    "versionMetadata": {
+      "name": null,
+      "description": null
+    }
+  }
+]
